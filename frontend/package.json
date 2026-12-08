@@ -9,9 +9,8 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "@react-three/drei": "^9.122.0",
-    "@react-three/fiber": "^8.18.0",
-    "3d-tiles-renderer": "^0.5.4",
+    "@photo-sphere-viewer/core": "^5.15.1",
+    "@photo-sphere-viewer/markers-plugin": "^5.15.1",
     "axios": "^1.8.4",
     "gsap": "^3.15.1",
     "lucide-react": "^0.468.0",
@@ -19,7 +18,7 @@
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.5",
     "recharts": "^3.10.1",
-    "three": "^0.172.0"
+    "three": "^0.185.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

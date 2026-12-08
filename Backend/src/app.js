@@ -15,22 +15,15 @@ import jwt from 'jsonwebtoken'
 import PDFDocument from 'pdfkit'
 import nodemailer from 'nodemailer'
 import { v2 as cloudinary } from 'cloudinary'
-import {
-  AbortMultipartUploadCommand,
-  CompleteMultipartUploadCommand,
-  CreateMultipartUploadCommand,
-  DeleteObjectCommand,
-  DeleteObjectsCommand,
-  GetObjectCommand,
-  HeadObjectCommand,
-  ListObjectsV2Command,
-  PutObjectCommand,
-  UploadPartCommand,
-} from '@aws-sdk/client-s3'
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { body, validationResult } from 'express-validator'
 import { ActivityLog, Client, Notification, Project, QuoteRequest, Quotation, Service, TechnicalLog, User } from './models/index.js'
-import { getR2BucketName, getR2Client, getR2PublicUrl, isR2Configured } from './services/r2Storage.js'
+import {
+  deleteTourAssets,
+  deleteTourImage,
+  tourImageMaxBytes,
+  uploadTourImage,
+  validateProjectTour,
+} from './services/projectTour.js'
 
 const app = express()
 const production = process.env.NODE_ENV === 'production'
@@ -126,37 +119,6 @@ const statusValues = {
   quotations: ['Rascunho', 'Enviada', 'Em negociação', 'Aceite', 'Rejeitada', 'Expirada'],
   projects: ['Planeamento', 'Em execução', 'Suspenso', 'Concluído', 'Cancelado'],
 }
-const modelMaxBytes = 1024 * 1024 * 1024
-const modelChunkSize = 16 * 1024 * 1024
-const modelUploadSessionLifetime = 24 * 60 * 60 * 1000
-const invalidModelUploadSession = {
-  code: 'R2_UPLOAD_SESSION_INVALID',
-  message: 'A autorização da sessão R2 é inválida ou expirou. Inicie novamente o carregamento do modelo.',
-}
-
-function getModelUploadSession(req) {
-  const { uploadId, uploadToken } = req.body
-  if (!mongoose.isValidObjectId(req.params.id) || typeof uploadId !== 'string' || uploadId.length > 1024
-    || typeof uploadToken !== 'string' || uploadToken.length > 4096) return null
-  const projectId = new mongoose.Types.ObjectId(req.params.id).toString()
-  try {
-    const session = jwt.verify(uploadToken, getJwtSecret(), {
-      issuer: 'arqcons-platform',
-      audience: 'r2-model-upload',
-    })
-    if (session.projectId !== projectId || session.uploadId !== uploadId
-      || typeof session.objectKey !== 'string'
-      || !session.objectKey.startsWith(`arqcons/projects/${projectId}/models/`)
-      || typeof session.name !== 'string'
-      || !['glb', 'obj'].includes(session.format)
-      || !Number.isSafeInteger(session.size) || session.size < 1 || session.size > modelMaxBytes
-      || session.chunkSize !== modelChunkSize) return null
-    return session
-  } catch {
-    return null
-  }
-}
-
 function authenticate(req, res, next) {
   const token = req.cookies?.session || req.get('authorization')?.replace(/^Bearer\s+/i, '')
   if (!token) return res.status(401).json({ message: 'Autenticação necessária.' })
@@ -183,70 +145,6 @@ function validateRequest(req, res, next) {
 
 async function logActivity(actor, action, entity, entityId, details = '') {
   await ActivityLog.create({ actor, action, entity, entityId, details })
-}
-
-async function deleteR2Prefix(prefix) {
-  const client = getR2Client()
-  let continuationToken
-  do {
-    const page = await client.send(new ListObjectsV2Command({
-      Bucket: getR2BucketName(),
-      Prefix: prefix,
-      ContinuationToken: continuationToken,
-    }))
-    const objects = (page.Contents || []).map(({ Key }) => ({ Key }))
-    if (objects.length) {
-      const result = await client.send(new DeleteObjectsCommand({
-        Bucket: getR2BucketName(),
-        Delete: { Objects: objects, Quiet: true },
-      }))
-      if (result.Errors?.length) throw new Error(`O Cloudflare R2 não conseguiu remover ${result.Errors.length} ficheiro(s) do tileset.`)
-    }
-    continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
-  } while (continuationToken)
-}
-
-async function deleteR2ModelAsset(model) {
-  if (model?.storage !== 'r2' || !model.publicId) return
-  if (model.format === '3dtiles') {
-    await deleteR2Prefix(`${model.publicId.replace(/\/+$/, '')}/`)
-    return
-  }
-  await getR2Client().send(new DeleteObjectCommand({
-    Bucket: getR2BucketName(),
-    Key: model.publicId,
-  }))
-}
-
-function isValidTilesetManifest(tileset) {
-  const hasOnlyKeys = (value, allowedKeys) => value && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).every(key => allowedKeys.includes(key))
-  if (!hasOnlyKeys(tileset, ['asset', 'geometricError', 'root'])
-    || !hasOnlyKeys(tileset.asset, ['version', 'gltfUpAxis'])
-    || !hasOnlyKeys(tileset.root, ['boundingVolume', 'geometricError', 'content', 'refine', 'children'])) return false
-  if (tileset?.asset?.version !== '1.1' || tileset.asset.gltfUpAxis !== 'Y') return false
-  const expectedUris = ['lod-2.glb', 'lod-1.glb', 'lod-0.glb']
-  let tile = tileset.root
-  for (let index = 0; index < expectedUris.length; index += 1) {
-    const tileKeys = index < expectedUris.length - 1
-      ? ['boundingVolume', 'geometricError', 'content', 'refine', 'children']
-      : ['boundingVolume', 'geometricError', 'content']
-    if (!hasOnlyKeys(tile, tileKeys)
-      || !hasOnlyKeys(tile.boundingVolume, ['box'])
-      || !hasOnlyKeys(tile.content, ['uri'])
-      || !Array.isArray(tile.boundingVolume.box) || tile.boundingVolume.box.length !== 12
-      || tile.boundingVolume.box.some(value => !Number.isFinite(value))
-      || tile.content?.uri !== expectedUris[index]
-      || !Number.isFinite(tile.geometricError) || tile.geometricError < 0) return false
-    if (index < expectedUris.length - 1) {
-      if (tile.refine !== 'REPLACE' || !Array.isArray(tile.children) || tile.children.length !== 1
-        || tile.children[0].geometricError >= tile.geometricError) return false
-      tile = tile.children[0]
-    } else if (tile.geometricError !== 0 || (tile.children && tile.children.length)) {
-      return false
-    }
-  }
-  return Number.isFinite(tileset.geometricError) && tileset.geometricError >= tileset.root.geometricError
 }
 
 async function validateProjectShowcase(projectId, showcase) {
@@ -454,14 +352,18 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
         const sort = Model === Project
           ? { isFeatured: -1, order: 1, createdAt: -1 }
           : { order: 1, createdAt: -1 }
-        const items = await Model.find(publicFilter).sort(sort).limit(50).lean()
+        const query = Model.find(publicFilter)
+        if (Model === Project) query.select('-tour -model3d -floorPlan')
+        const items = await query.sort(sort).limit(50).lean()
         res.json({ items })
       } catch (error) { next(error) }
     })
     router.get('/public/:id', async (req, res, next) => {
       try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Projecto não encontrado.' })
-        const item = await Model.findOne({ _id: req.params.id, ...publicFilter }).lean()
+        const query = Model.findOne({ _id: req.params.id, ...publicFilter })
+        if (Model === Project) query.select('-model3d -floorPlan')
+        const item = await query.lean()
         if (!item) return res.status(404).json({ message: 'Projecto não encontrado.' })
         res.json({ item })
       } catch (error) { next(error) }
@@ -478,8 +380,10 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
         query.$or = searchable.map(field => ({ [field]: expression }))
       }
       if (Model === Client) query.status = { $ne: 'archived' }
+      const itemsQuery = Model.find(query).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
+      if (Model === Project) itemsQuery.select('-model3d -floorPlan')
       const [items, total] = await Promise.all([
-        Model.find(query).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+        itemsQuery.lean(),
         Model.countDocuments(query),
       ])
       res.json({ items, page, limit, total, pages: Math.ceil(total / limit) })
@@ -488,6 +392,9 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
   router.post('/', authenticate, authorize(allowedRoles), async (req, res, next) => {
     try {
       const payload = { ...req.body }
+      if (Model === Project && payload.tour !== undefined) {
+        return res.status(400).json({ message: 'Configure o tour através dos endpoints próprios do projecto.' })
+      }
       if (Model === Project && payload.showcase !== undefined) {
         return res.status(400).json({ message: 'A demonstração de imagens será configurada depois de guardar o projecto e carregar as imagens.' })
       }
@@ -505,6 +412,128 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
     } catch (error) { next(error) }
   })
   if (Model === Project) {
+    const projectTourUpload = multer({
+      storage: multer.memoryStorage(),
+      limits: { fileSize: tourImageMaxBytes, files: 1 },
+      fileFilter(_req, file, callback) {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+          return callback(new Error('Envie uma imagem JPG, PNG ou WebP para o tour.'))
+        }
+        callback(null, true)
+      },
+    })
+    router.put('/:id/tour', authenticate, authorize(allowedRoles), async (req, res, next) => {
+      try {
+        const tour = validateProjectTour(req.body)
+        const project = await Project.findById(req.params.id)
+        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
+
+        const previousFloors = project.tour?.floors || []
+        const previousRooms = project.tour?.rooms || []
+        const floorIds = new Set(tour.floors.map(floor => floor.id))
+        const roomIds = new Set(tour.rooms.map(room => room.id))
+        const removedImages = [
+          ...previousFloors.filter(floor => !floorIds.has(floor.id)).map(floor => floor.plan),
+          ...previousRooms.filter(room => !roomIds.has(room.id)).map(room => room.panorama),
+        ].filter(Boolean)
+
+        const previousFloorPlans = new Map(previousFloors.map(floor => [floor.id, floor.plan]))
+        const previousPanoramas = new Map(previousRooms.map(room => [room.id, room.panorama]))
+        project.tour = {
+          ...tour,
+          floors: tour.floors.map(floor => ({ ...floor, plan: previousFloorPlans.get(floor.id) || null })),
+          rooms: tour.rooms.map(room => ({ ...room, panorama: previousPanoramas.get(room.id) || null })),
+        }
+        await project.save()
+        for (const image of removedImages) await deleteTourImage(image)
+        await logActivity(req.auth.sub, 'project-tour-updated', path, project.id)
+        res.json({ item: project })
+      } catch (error) { next(error) }
+    })
+    router.post('/:id/tour/floors/:floorId/plan', authenticate, authorize(allowedRoles), projectTourUpload.single('image'), async (req, res, next) => {
+      let uploadedImage
+      let saved = false
+      try {
+        if (!req.file) return res.status(400).json({ message: 'Seleccione uma planta para carregar.' })
+        if (!process.env.CLOUDINARY_CLOUD_NAME) return res.status(503).json({ message: 'O carregamento das plantas do tour requer a configuração do Cloudinary.' })
+        const project = await Project.findById(req.params.id)
+        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
+        const floor = project.tour?.floors.find(item => item.id === req.params.floorId)
+        if (!floor) return res.status(404).json({ message: 'Piso não encontrado no tour.' })
+
+        uploadedImage = await uploadTourImage(req.file, project.id, 'floor', floor.id)
+        const previousImage = floor.plan
+        floor.plan = uploadedImage
+        await project.save()
+        saved = true
+        await deleteTourImage(previousImage)
+        await logActivity(req.auth.sub, 'project-tour-plan-updated', path, project.id, floor.name)
+        res.json({ item: project })
+      } catch (error) {
+        if (uploadedImage && !saved) {
+          try { await deleteTourImage(uploadedImage) } catch (cleanupError) {
+            error.message = `${error.message} A limpeza da nova imagem também falhou: ${cleanupError.message}`
+          }
+        }
+        next(error)
+      }
+    })
+    router.delete('/:id/tour/floors/:floorId/plan', authenticate, authorize(allowedRoles), async (req, res, next) => {
+      try {
+        const project = await Project.findById(req.params.id)
+        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
+        const floor = project.tour?.floors.find(item => item.id === req.params.floorId)
+        if (!floor) return res.status(404).json({ message: 'Piso não encontrado no tour.' })
+        const previousImage = floor.plan
+        floor.plan = null
+        await project.save()
+        await deleteTourImage(previousImage)
+        await logActivity(req.auth.sub, 'project-tour-plan-removed', path, project.id, floor.name)
+        res.status(204).end()
+      } catch (error) { next(error) }
+    })
+    router.post('/:id/tour/rooms/:roomId/panorama', authenticate, authorize(allowedRoles), projectTourUpload.single('image'), async (req, res, next) => {
+      let uploadedImage
+      let saved = false
+      try {
+        if (!req.file) return res.status(400).json({ message: 'Seleccione uma imagem 360° para carregar.' })
+        if (!process.env.CLOUDINARY_CLOUD_NAME) return res.status(503).json({ message: 'O carregamento das imagens do tour requer a configuração do Cloudinary.' })
+        const project = await Project.findById(req.params.id)
+        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
+        const room = project.tour?.rooms.find(item => item.id === req.params.roomId)
+        if (!room) return res.status(404).json({ message: 'Compartimento não encontrado no tour.' })
+
+        uploadedImage = await uploadTourImage(req.file, project.id, 'room', room.id)
+        const previousImage = room.panorama
+        room.panorama = uploadedImage
+        await project.save()
+        saved = true
+        await deleteTourImage(previousImage)
+        await logActivity(req.auth.sub, 'project-tour-panorama-updated', path, project.id, room.name)
+        res.json({ item: project })
+      } catch (error) {
+        if (uploadedImage && !saved) {
+          try { await deleteTourImage(uploadedImage) } catch (cleanupError) {
+            error.message = `${error.message} A limpeza da nova imagem também falhou: ${cleanupError.message}`
+          }
+        }
+        next(error)
+      }
+    })
+    router.delete('/:id/tour/rooms/:roomId/panorama', authenticate, authorize(allowedRoles), async (req, res, next) => {
+      try {
+        const project = await Project.findById(req.params.id)
+        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
+        const room = project.tour?.rooms.find(item => item.id === req.params.roomId)
+        if (!room) return res.status(404).json({ message: 'Compartimento não encontrado no tour.' })
+        const previousImage = room.panorama
+        room.panorama = null
+        await project.save()
+        await deleteTourImage(previousImage)
+        await logActivity(req.auth.sub, 'project-tour-panorama-removed', path, project.id, room.name)
+        res.status(204).end()
+      } catch (error) { next(error) }
+    })
     const projectCoverUpload = multer({
       storage: multer.memoryStorage(),
       limits: { fileSize: 10 * 1024 * 1024, files: 1 },
@@ -525,380 +554,6 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
         project.coverImage = cover.url
         await project.save()
         await logActivity(req.auth.sub, 'project-cover-updated', path, project.id)
-        res.json({ item: project })
-      } catch (error) { next(error) }
-    })
-    router.post('/:id/3d-assets/tileset/presign', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        if (!isR2Configured()) return res.status(503).json({ message: 'Configure o Cloudflare R2 no backend para carregar modelos 3D.' })
-        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Projecto não encontrado.' })
-        const files = req.body.files
-        const expectedPaths = ['tileset.json', 'lod-0.glb', 'lod-1.glb', 'lod-2.glb']
-        if (!Array.isArray(files) || files.length !== expectedPaths.length
-          || expectedPaths.some(path => !files.some(file => file?.path === path))
-          || files.some(file => !expectedPaths.includes(file?.path)
-            || !Number.isSafeInteger(file.size) || file.size < 1
-            || file.size > modelMaxBytes
-            || (file.path === 'tileset.json' && file.size > 1024 * 1024))
-          || files.reduce((total, file) => total + file.size, 0) > 3 * modelMaxBytes) {
-          return res.status(400).json({ message: 'A pasta deve conter tileset.json e os três níveis lod-0.glb, lod-1.glb e lod-2.glb, sem exceder 3 GiB no total.' })
-        }
-
-        const project = await Project.findById(req.params.id).select('_id')
-        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
-
-        const bundleId = randomUUID()
-        const prefix = `arqcons/projects/${project.id}/tilesets/${bundleId}`
-        const client = getR2Client()
-        const uploads = await Promise.all(files.map(async file => ({
-          path: file.path,
-          url: await getSignedUrl(client, new PutObjectCommand({
-            Bucket: getR2BucketName(),
-            Key: `${prefix}/${file.path}`,
-            ContentType: file.path === 'tileset.json' ? 'application/json' : 'model/gltf-binary',
-            CacheControl: 'public, max-age=31536000, immutable',
-          }), { expiresIn: 6 * 60 * 60 }),
-        })))
-        res.status(201).json({ bundleId, files: uploads })
-      } catch (error) { next(error) }
-    })
-
-    router.post('/:id/3d-assets/tileset/publish', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        if (!isR2Configured()) return res.status(503).json({ message: 'Configure o Cloudflare R2 no backend para carregar modelos 3D.' })
-        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Projecto não encontrado.' })
-        const { bundleId, name } = req.body
-        if (typeof bundleId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bundleId)
-          || typeof name !== 'string' || !name.trim() || name.trim().length > 255) {
-          return res.status(400).json({ message: 'Dados do modelo 3D inválidos.' })
-        }
-
-        const project = await Project.findById(req.params.id)
-        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
-
-        const client = getR2Client()
-        const prefix = `arqcons/projects/${project.id}/tilesets/${bundleId}`
-        const manifestKey = `${prefix}/tileset.json`
-        const manifestHead = await client.send(new HeadObjectCommand({ Bucket: getR2BucketName(), Key: manifestKey }))
-        if (!manifestHead.ContentLength || manifestHead.ContentLength > 1024 * 1024) {
-          return res.status(400).json({ message: 'O índice do tileset está vazio ou excede 1 MiB.' })
-        }
-        const manifestObject = await client.send(new GetObjectCommand({ Bucket: getR2BucketName(), Key: manifestKey }))
-        let tileset
-        try {
-          tileset = JSON.parse(await manifestObject.Body.transformToString())
-        } catch {
-          return res.status(400).json({ message: 'O índice do tileset não contém JSON válido.' })
-        }
-        if (!isValidTilesetManifest(tileset)) {
-          return res.status(400).json({ message: 'O índice deve descrever os três níveis de detalhe GLB suportados.' })
-        }
-
-        const tilePaths = ['lod-0.glb', 'lod-1.glb', 'lod-2.glb']
-        const tileHeads = await Promise.all(tilePaths.map(path => client.send(new HeadObjectCommand({
-          Bucket: getR2BucketName(),
-          Key: `${prefix}/${path}`,
-        }))))
-        if (tileHeads.some(tile => !Number.isSafeInteger(tile.ContentLength) || tile.ContentLength < 1 || tile.ContentLength > modelMaxBytes)) {
-          return res.status(400).json({ message: 'Um ou mais níveis de detalhe não existem ou têm um tamanho inválido.' })
-        }
-        const size = manifestHead.ContentLength + tileHeads.reduce((total, tile) => total + tile.ContentLength, 0)
-        if (size > 3 * modelMaxBytes) return res.status(400).json({ message: 'O tileset excede o limite total de 3 GiB.' })
-
-        const previousModel = project.model3d
-        project.model3d = {
-          url: getR2PublicUrl(manifestKey),
-          publicId: prefix,
-          name: name.trim(),
-          format: '3dtiles',
-          size,
-          storage: 'r2',
-        }
-        await project.save()
-        if (previousModel?.storage === 'r2' && previousModel.publicId !== prefix) {
-          await deleteR2ModelAsset(previousModel)
-        }
-        await logActivity(req.auth.sub, '3d-assets-updated', path, project.id)
-        res.json({ item: project })
-      } catch (error) { next(error) }
-    })
-
-    router.post('/:id/3d-assets/tileset/abort', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        if (!isR2Configured()) return res.status(503).json({ message: 'Configure o Cloudflare R2 no backend para carregar modelos 3D.' })
-        if (!mongoose.isValidObjectId(req.params.id)
-          || typeof req.body.bundleId !== 'string'
-          || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.body.bundleId)) {
-          return res.status(400).json({ message: 'Sessão de carregamento inválida.' })
-        }
-        const project = await Project.findById(req.params.id).select('model3d.publicId')
-        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
-        const prefix = `arqcons/projects/${project.id}/tilesets/${req.body.bundleId}`
-        if (project.model3d?.publicId === prefix) return res.status(409).json({ message: 'O tileset já está publicado e não pode ser removido nesta sessão.' })
-        await deleteR2Prefix(`${prefix}/`)
-        res.status(204).end()
-      } catch (error) { next(error) }
-    })
-
-    router.post('/:id/3d-assets/model-multipart/initiate', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        if (!isR2Configured()) {
-          return res.status(503).json({ message: 'Configure o Cloudflare R2 no backend para carregar modelos 3D.' })
-        }
-        if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Projecto não encontrado.' })
-
-        const format = typeof req.body.format === 'string' ? req.body.format.toLowerCase() : ''
-        const fileName = typeof req.body.name === 'string' ? req.body.name.trim().replace(/^.*[\\/]/, '') : ''
-        const size = Number(req.body.size)
-        if (!['glb', 'obj'].includes(format) || !fileName || fileName.length > 255 || /[\u0000-\u001f]/.test(fileName)
-          || fileName.split('.').pop()?.toLowerCase() !== format
-          || !Number.isSafeInteger(size) || size < 1 || size > modelMaxBytes) {
-          return res.status(400).json({ message: 'Ficheiro inválido. Seleccione um modelo GLB ou OBJ até 1 GB.' })
-        }
-
-        const project = await Project.findById(req.params.id).select('_id')
-        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
-
-        const projectId = project._id.toString()
-        const objectKey = `arqcons/projects/${projectId}/models/${randomUUID()}.${format}`
-        const client = getR2Client()
-        const created = await client.send(new CreateMultipartUploadCommand({
-          Bucket: getR2BucketName(),
-          Key: objectKey,
-          ContentType: format === 'glb' ? 'model/gltf-binary' : 'model/obj',
-          CacheControl: 'public, max-age=31536000, immutable',
-        }))
-        if (!created.UploadId) throw new Error('O Cloudflare R2 não devolveu um identificador para o upload multipart.')
-        let uploadToken
-        try {
-          uploadToken = jwt.sign({
-            projectId,
-            uploadId: created.UploadId,
-            objectKey,
-            name: fileName,
-            format,
-            size,
-            chunkSize: modelChunkSize,
-          }, getJwtSecret(), {
-            issuer: 'arqcons-platform',
-            audience: 'r2-model-upload',
-            expiresIn: modelUploadSessionLifetime / 1000,
-          })
-        } catch (error) {
-          await client.send(new AbortMultipartUploadCommand({ Bucket: getR2BucketName(), Key: objectKey, UploadId: created.UploadId }))
-          throw error
-        }
-        res.status(201).json({
-          uploadId: created.UploadId,
-          uploadToken,
-          chunkSize: modelChunkSize,
-          partCount: Math.ceil(size / modelChunkSize),
-        })
-      } catch (error) { next(error) }
-    })
-
-    router.post('/:id/3d-assets/model-multipart/parts', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        if (!isR2Configured()) return res.status(503).json({ message: 'Configure o Cloudflare R2 no backend para carregar modelos 3D.' })
-        const session = getModelUploadSession(req)
-        if (!session) return res.status(401).json(invalidModelUploadSession)
-        const partNumbers = req.body.partNumbers
-        const partCount = Math.ceil(session.size / session.chunkSize)
-        if (!Array.isArray(partNumbers) || partNumbers.length < 1 || partNumbers.length > partCount
-          || partNumbers.some(partNumber => !Number.isInteger(partNumber) || partNumber < 1 || partNumber > partCount)
-          || new Set(partNumbers).size !== partNumbers.length) {
-          return res.status(400).json({ message: 'Partes do carregamento inválidas.' })
-        }
-
-        const client = getR2Client()
-        const parts = await Promise.all(partNumbers.map(async partNumber => ({
-          partNumber,
-          url: await getSignedUrl(client, new UploadPartCommand({
-            Bucket: getR2BucketName(),
-            Key: session.objectKey,
-            UploadId: session.uploadId,
-            PartNumber: partNumber,
-          }), { expiresIn: 6 * 60 * 60 }),
-        })))
-        res.json({ parts })
-      } catch (error) { next(error) }
-    })
-
-    router.post('/:id/3d-assets/model-multipart/complete', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      let completedObjectKey
-      let modelSaved = false
-      try {
-        if (!isR2Configured()) return res.status(503).json({ message: 'Configure o Cloudflare R2 no backend para carregar modelos 3D.' })
-        const session = getModelUploadSession(req)
-        if (!session) return res.status(401).json(invalidModelUploadSession)
-        const parts = req.body.parts
-        const partCount = Math.ceil(session.size / session.chunkSize)
-        if (!Array.isArray(parts) || parts.length !== partCount
-          || parts.some((part, index) => part?.partNumber !== index + 1
-            || typeof part.etag !== 'string'
-            || !/^"?[A-Za-z0-9+/=_-]{1,128}"?$/.test(part.etag))) {
-          return res.status(400).json({ message: 'A lista de partes carregadas está incompleta ou inválida.' })
-        }
-
-        const client = getR2Client()
-        await client.send(new CompleteMultipartUploadCommand({
-          Bucket: getR2BucketName(),
-          Key: session.objectKey,
-          UploadId: session.uploadId,
-          MultipartUpload: {
-            Parts: parts.map(part => ({ PartNumber: part.partNumber, ETag: part.etag })),
-          },
-        }))
-        completedObjectKey = session.objectKey
-        const storedObject = await client.send(new HeadObjectCommand({
-          Bucket: getR2BucketName(),
-          Key: session.objectKey,
-        }))
-        if (storedObject.ContentLength !== session.size) {
-          await client.send(new DeleteObjectCommand({ Bucket: getR2BucketName(), Key: session.objectKey }))
-          return res.status(400).json({ message: 'O tamanho do modelo carregado não corresponde ao ficheiro seleccionado.' })
-        }
-
-        const project = await Project.findById(session.projectId)
-        if (!project) {
-          await client.send(new DeleteObjectCommand({ Bucket: getR2BucketName(), Key: session.objectKey }))
-          return res.status(404).json({ message: 'Projecto não encontrado.' })
-        }
-        const previousModel = project.model3d
-        project.model3d = {
-          url: getR2PublicUrl(session.objectKey),
-          publicId: session.objectKey,
-          name: session.name,
-          format: session.format,
-          size: session.size,
-          storage: 'r2',
-        }
-        await project.save()
-        modelSaved = true
-        if (previousModel?.storage === 'r2' && previousModel.publicId !== session.objectKey) await deleteR2ModelAsset(previousModel)
-        await logActivity(req.auth.sub, '3d-assets-updated', path, project.id)
-        res.json({ item: project })
-      } catch (error) {
-        if (completedObjectKey && !modelSaved) {
-          try {
-            await getR2Client().send(new DeleteObjectCommand({ Bucket: getR2BucketName(), Key: completedObjectKey }))
-          } catch (cleanupError) {
-            return next(new Error(`${error.message} A limpeza do ficheiro R2 também falhou: ${cleanupError.message}`, { cause: error }))
-          }
-        }
-        next(error)
-      }
-    })
-
-    router.post('/:id/3d-assets/model-multipart/abort', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        if (!isR2Configured()) return res.status(503).json({ message: 'Configure o Cloudflare R2 no backend para carregar modelos 3D.' })
-        const session = getModelUploadSession(req)
-        if (!session) return res.status(204).end()
-        await getR2Client().send(new AbortMultipartUploadCommand({
-          Bucket: getR2BucketName(),
-          Key: session.objectKey,
-          UploadId: session.uploadId,
-        }))
-        res.status(204).end()
-      } catch (error) { next(error) }
-    })
-
-    router.post('/:id/3d-assets/model-signature', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        const { format } = req.body
-        if (!['glb', 'obj'].includes(format)) return res.status(400).json({ message: 'Formato de modelo 3D inválido.' })
-        if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
-          return res.status(503).json({ message: 'O carregamento de ficheiros requer a configuração do Cloudinary.' })
-        }
-        const project = await Project.findById(req.params.id).select('_id')
-        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
-
-        const timestamp = Math.floor(Date.now() / 1000)
-        const publicId = `arqcons/projects/models/${randomUUID()}.${format}`
-        const signature = cloudinary.utils.api_sign_request(
-          { public_id: publicId, timestamp },
-          process.env.CLOUDINARY_API_SECRET,
-        )
-        res.json({
-          cloudName: process.env.CLOUDINARY_CLOUD_NAME,
-          apiKey: process.env.CLOUDINARY_API_KEY,
-          timestamp,
-          publicId,
-          signature,
-        })
-      } catch (error) { next(error) }
-    })
-    router.post('/:id/3d-assets/model', authenticate, authorize(allowedRoles), async (req, res, next) => {
-      try {
-        const { publicId, format, name } = req.body
-        const expectedPublicId = new RegExp(`^arqcons/projects/models/[0-9a-f-]{36}\\.${format === 'glb' || format === 'obj' ? format : 'invalid'}$`)
-        if (typeof publicId !== 'string' || !expectedPublicId.test(publicId) || typeof name !== 'string' || !name.trim() || name.length > 255) {
-          return res.status(400).json({ message: 'Dados do modelo 3D inválidos.' })
-        }
-        const project = await Project.findById(req.params.id)
-        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
-
-        const uploadedAsset = await cloudinary.api.resource(publicId, { resource_type: 'raw' })
-        if (!uploadedAsset.secure_url || uploadedAsset.format !== format) {
-          return res.status(400).json({ message: 'O ficheiro carregado não corresponde ao formato esperado.' })
-        }
-        project.model3d = {
-          url: uploadedAsset.secure_url,
-          publicId: uploadedAsset.public_id,
-          name: name.trim(),
-          format,
-          size: uploadedAsset.bytes,
-        }
-        await project.save()
-        await logActivity(req.auth.sub, '3d-assets-updated', path, project.id)
-        res.json({ item: project })
-      } catch (error) { next(error) }
-    })
-
-    const projectAssetUpload = multer({
-      storage: multer.memoryStorage(),
-      limits: { fileSize: 50 * 1024 * 1024, files: 2 },
-      fileFilter(_req, file, callback) {
-        const extension = file.originalname.split('.').pop()?.toLowerCase()
-        const allowed = file.fieldname === 'model'
-          ? extension === 'glb'
-            ? ['model/gltf-binary', 'application/octet-stream'].includes(file.mimetype)
-            : extension === 'obj' && ['model/obj', 'text/plain', 'application/octet-stream', 'application/x-tgif'].includes(file.mimetype)
-          : file.fieldname === 'floorPlan' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)
-        if (!allowed) return callback(new Error('Envie um modelo GLB ou OBJ e/ou uma planta em JPG, PNG ou WebP.'))
-        callback(null, true)
-      },
-    })
-    router.post('/:id/3d-assets', authenticate, authorize(allowedRoles), projectAssetUpload.fields([{ name: 'model', maxCount: 1 }, { name: 'floorPlan', maxCount: 1 }]), async (req, res, next) => {
-      try {
-        const modelFile = req.files?.model?.[0]
-        const floorPlanFile = req.files?.floorPlan?.[0]
-        if (!modelFile && !floorPlanFile) return res.status(400).json({ message: 'Seleccione um modelo 3D ou uma planta para carregar.' })
-        if (!process.env.CLOUDINARY_CLOUD_NAME) return res.status(503).json({ message: 'O carregamento de ficheiros requer a configuração do Cloudinary.' })
-        let modelFormat
-        if (modelFile) {
-          modelFormat = modelFile.originalname.split('.').pop().toLowerCase()
-          if (modelFormat === 'glb' && modelFile.buffer.toString('ascii', 0, 4) !== 'glTF') {
-            return res.status(400).json({ message: 'O ficheiro seleccionado não é um modelo GLB válido.' })
-          }
-          if (modelFormat === 'obj') {
-            const objContents = modelFile.buffer.toString('utf8').replace(/^\uFEFF/, '')
-            if (!/^\s*v\s+[-+.\d]/m.test(objContents) || !/^\s*f\s+[-+\d]/m.test(objContents)) {
-              return res.status(400).json({ message: 'O ficheiro seleccionado não contém geometria OBJ válida.' })
-            }
-          }
-        }
-        const [modelAsset, planAsset] = await Promise.all([
-          modelFile ? uploadToCloudinary(modelFile, 'arqcons/projects/models') : null,
-          floorPlanFile ? uploadToCloudinary(floorPlanFile, 'arqcons/projects/floor-plans') : null,
-        ])
-        const update = {}
-        if (modelAsset) update.$set = { ...update.$set, model3d: { url: modelAsset.url, publicId: modelAsset.publicId, name: modelAsset.name, format: modelFormat, size: modelFile.size } }
-        if (planAsset) update.$set = { ...update.$set, floorPlan: planAsset }
-        const project = await Project.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true })
-        if (!project) return res.status(404).json({ message: 'Projecto não encontrado.' })
-        await logActivity(req.auth.sub, '3d-assets-updated', path, project.id)
         res.json({ item: project })
       } catch (error) { next(error) }
     })
@@ -931,7 +586,9 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
   }
   router.get('/:id', authenticate, authorize(allowedRoles), async (req, res, next) => {
     try {
-      const item = await Model.findById(req.params.id)
+      const query = Model.findById(req.params.id)
+      if (Model === Project) query.select('-model3d -floorPlan')
+      const item = await query
       if (!item) return res.status(404).json({ message: 'Registo não encontrado.' })
       res.json({ item })
     } catch (error) { next(error) }
@@ -939,6 +596,9 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
   router.put('/:id', authenticate, authorize(allowedRoles), async (req, res, next) => {
     try {
       const payload = { ...req.body }
+      if (Model === Project && payload.tour !== undefined) {
+        return res.status(400).json({ message: 'Configure o tour através dos endpoints próprios do projecto.' })
+      }
       if (Model === Project && payload.showcase !== undefined) {
         const result = await validateProjectShowcase(req.params.id, payload.showcase)
         if (result.notFound) return res.status(404).json({ message: 'Projecto não encontrado.' })
@@ -973,6 +633,11 @@ function registerCrud(path, Model, allowedRoles, { searchable = [], archiveField
       let item
       if (!hardDelete && archiveField && Model.schema.path(archiveField)) {
         item = await Model.findByIdAndUpdate(req.params.id, { [archiveField]: archiveValue }, { new: true, runValidators: true })
+      } else if (Model === Project) {
+        const project = await Project.findById(req.params.id)
+        if (!project) return res.status(404).json({ message: 'Registo não encontrado.' })
+        await deleteTourAssets(project.tour)
+        item = await Project.findByIdAndDelete(req.params.id)
       } else {
         item = await Model.findByIdAndDelete(req.params.id)
       }
@@ -1104,15 +769,20 @@ app.use((error, req, res, _next) => {
     stack: String(error.stack || '').slice(0, 8000),
   }).catch(logError => console.error('Não foi possível guardar o log técnico:', logError))
   if (error instanceof multer.MulterError) {
-    const message = error.code === 'LIMIT_FILE_SIZE' ? 'Cada ficheiro pode ter no máximo 10 MB.' : 'Foram enviados ficheiros em excesso ou inválidos.'
+    const tourUpload = req.path.includes('/tour/')
+    const maxMiB = Math.ceil(tourImageMaxBytes / (1024 * 1024))
+    const message = error.code === 'LIMIT_FILE_SIZE'
+      ? tourUpload ? `Cada imagem do tour pode ter no máximo ${maxMiB} MiB.` : 'Cada ficheiro pode ter no máximo 10 MB.'
+      : 'Foram enviados ficheiros em excesso ou inválidos.'
     return res.status(400).json({ message })
   }
   if (error.name === 'ValidationError') return res.status(400).json({ message: Object.values(error.errors).map(item => item.message).join(' ') })
   if (error.name === 'CastError') return res.status(400).json({ message: 'Identificador inválido.' })
   if (error.code === 11000) return res.status(409).json({ message: 'Já existe um registo com estes dados.' })
   if (error.message === 'Origin is not allowed by CORS.') return res.status(403).json({ message: 'Origem não autorizada.' })
-  if (error.message === 'Formato de ficheiro não permitido.' || error.message.startsWith('Envie um modelo GLB ou OBJ')
-    || error.message.startsWith('Envie uma imagem de capa')) return res.status(400).json({ message: error.message })
+  if (error.message === 'Formato de ficheiro não permitido.' || error.message.startsWith('Envie uma imagem de capa')
+    || error.message.startsWith('Envie uma imagem JPG, PNG ou WebP')) return res.status(400).json({ message: error.message })
+  if (error.statusCode === 400) return res.status(400).json({ message: error.message })
   res.status(500).json({ message: production ? 'Ocorreu um erro interno.' : error.message })
 })
 

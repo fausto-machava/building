@@ -8,7 +8,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('/node_modules/three/')) return 'three'
-          if (id.includes('/node_modules/@react-three/')) return 'react-three'
         },
       },
     },

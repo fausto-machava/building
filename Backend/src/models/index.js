@@ -63,6 +63,55 @@ const showcaseSchema = new Schema({
   scenes: { type: [showcaseSceneSchema], default: [] },
 }, { _id: false })
 
+const tourImageSchema = new Schema({
+  url: { type: String, required: true, trim: true, maxlength: 2048 },
+  publicId: { type: String, required: true, trim: true, maxlength: 255 },
+  thumbnail: {
+    url: { type: String, required: true, trim: true, maxlength: 2048 },
+    publicId: { type: String, required: true, trim: true, maxlength: 255 },
+  },
+  name: { type: String, trim: true, maxlength: 255 },
+  type: { type: String, trim: true, maxlength: 100 },
+  size: { type: Number, min: 0 },
+  width: { type: Number, min: 1 },
+  height: { type: Number, min: 1 },
+}, { _id: false })
+
+const tourFloorSchema = new Schema({
+  id: { type: String, required: true, trim: true, maxlength: 64 },
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  order: { type: Number, min: 0, default: 0 },
+  plan: { type: tourImageSchema, default: null },
+}, { _id: false })
+
+const tourRoomSchema = new Schema({
+  id: { type: String, required: true, trim: true, maxlength: 64 },
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  floorId: { type: String, required: true, trim: true, maxlength: 64 },
+  x: { type: Number, min: 0, max: 100, default: 50 },
+  y: { type: Number, min: 0, max: 100, default: 50 },
+  initialYaw: { type: Number, min: -360, max: 360, default: 0 },
+  initialPitch: { type: Number, min: -90, max: 90, default: 0 },
+  order: { type: Number, min: 0, default: 0 },
+  panorama: { type: tourImageSchema, default: null },
+}, { _id: false })
+
+const tourLinkSchema = new Schema({
+  id: { type: String, required: true, trim: true, maxlength: 64 },
+  fromRoomId: { type: String, required: true, trim: true, maxlength: 64 },
+  toRoomId: { type: String, required: true, trim: true, maxlength: 64 },
+  text: { type: String, trim: true, maxlength: 100, default: '' },
+  yaw: { type: Number, min: -360, max: 360, default: 0 },
+  pitch: { type: Number, min: -90, max: 90, default: 0 },
+}, { _id: false })
+
+const projectTourSchema = new Schema({
+  floors: { type: [tourFloorSchema], default: [] },
+  rooms: { type: [tourRoomSchema], default: [] },
+  links: { type: [tourLinkSchema], default: [] },
+  initialRoomId: { type: String, trim: true, maxlength: 64, default: null },
+}, { _id: false })
+
 const quoteRequestSchema = new Schema({
   reference: { type: String, required: true, unique: true, index: true },
   client: { type: Schema.Types.ObjectId, ref: 'Client', required: true, index: true },
@@ -118,17 +167,9 @@ const projectSchema = new Schema({
   isPublished: { type: Boolean, default: false, index: true },
   isFeatured: { type: Boolean, default: false },
   coverImage: { type: String, trim: true },
-  model3d: {
-    url: { type: String, trim: true },
-    publicId: { type: String, trim: true },
-    name: { type: String, trim: true, maxlength: 255 },
-    format: { type: String, enum: ['glb', 'obj', '3dtiles'] },
-    size: { type: Number, min: 1, max: 3221225472 },
-    storage: { type: String, enum: ['cloudinary', 'r2'] },
-  },
-  floorPlan: mediaSchema,
   gallery: { type: [mediaSchema], default: [] },
   showcase: { type: showcaseSchema, default: () => ({}) },
+  tour: { type: projectTourSchema, default: () => ({}) },
   manager: { type: Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true })
 projectSchema.index({ title: 'text', location: 'text', category: 'text' })
