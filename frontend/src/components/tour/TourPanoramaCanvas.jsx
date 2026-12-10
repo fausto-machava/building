@@ -3,6 +3,7 @@ import { Viewer } from '@photo-sphere-viewer/core'
 import { MarkersPlugin } from '@photo-sphere-viewer/markers-plugin'
 import '@photo-sphere-viewer/core/index.css'
 import '@photo-sphere-viewer/markers-plugin/index.css'
+import BrandLoader from '../ui/BrandLoader'
 
 function degrees(value) {
   const result = ((value * 180 / Math.PI + 180) % 360 + 360) % 360 - 180
@@ -210,7 +211,7 @@ const TourPanoramaCanvas = forwardRef(function TourPanoramaCanvas({
   return (
     <div className={`tour-panorama-stage ${className}`}>
       <div ref={containerRef} className="tour-panorama-canvas" />
-      {loading && <div className="tour-panorama-status" role="status">A carregar imagem 360°...</div>}
+      {loading && <BrandLoader className="tour-panorama-status" label="A carregar imagem 360°..." inverse />}
       {error && (
         <div className="tour-panorama-status tour-panorama-error" role="alert">
           <p>{error}</p>

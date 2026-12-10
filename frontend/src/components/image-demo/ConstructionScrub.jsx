@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import useFramePreloader from './useFramePreloader'
 import useScrollProgress from './useScrollProgress'
 import StageCaption from './StageCaption'
+import BrandLoader from '../ui/BrandLoader'
 
 function getStageIndex(stages, progress) {
   let index = 0
@@ -169,8 +170,8 @@ export default function ConstructionScrub({ manifest, project }) {
         )}
 
         {totalFrames > 0 && (isLoading || !canvasReady) && (
-          <div className="image-demo-preload" role="status" aria-live="polite">
-            <span>A carregar imagens</span>
+          <div className="image-demo-preload">
+            <BrandLoader label="A carregar imagens" compact inverse />
             <progress max="100" value={loadProgress} />
             <span>{loadProgress}%</span>
           </div>

@@ -25,6 +25,10 @@
   color: var(--gold);
 }
 
+.processing-card .brand-loader {
+  min-height: 0;
+}
+
 .processing-card h2 {
   margin: 20px 0 7px;
   font: 600 19px "Manrope", sans-serif;

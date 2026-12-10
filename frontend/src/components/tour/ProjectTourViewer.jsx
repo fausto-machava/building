@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Maximize, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react'
+import BrandLoader from '../ui/BrandLoader'
 
 const TourPanoramaCanvas = lazy(() => import('./TourPanoramaCanvas'))
 
@@ -131,7 +132,7 @@ export default function ProjectTourViewer({ tour, title }) {
     <section ref={experienceRef} className="tour-experience" aria-labelledby="public-tour-title">
       <h2 id="public-tour-title" className="sr-only">Apresentação imersiva de {title}</h2>
       <div className="tour-public-panorama">
-        <Suspense fallback={<div className="tour-panorama-stage grid place-items-center text-sm text-white">A carregar o visualizador 360°...</div>}>
+        <Suspense fallback={<BrandLoader className="tour-panorama-stage tour-panorama-loading" label="A carregar o visualizador 360°..." inverse />}>
           <>
             <TourPanoramaCanvas
               ref={panoramaRef}

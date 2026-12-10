@@ -33,6 +33,15 @@
   background: #101f2e;
 }
 
+.tour-panorama-loading {
+  min-height: 340px;
+  height: min(62vh, 680px);
+}
+
+.tour-public-panorama .tour-panorama-loading {
+  height: 100%;
+}
+
 .tour-current-room {
   position: absolute;
   z-index: 4;

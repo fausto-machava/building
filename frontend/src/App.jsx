@@ -3,12 +3,13 @@ import { Link, NavLink, Route, Routes, useNavigate, useParams } from 'react-rout
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BarChart3, Building2, Check, Eye,
   ChevronLeft, ChevronRight, ClipboardList, Compass, FileText,
-  FolderKanban, HardHat, ImagePlus, Layers3, LayoutDashboard, LoaderCircle, LockKeyhole,
+  FolderKanban, HardHat, ImagePlus, Layers3, LayoutDashboard, LockKeyhole,
   LogOut, Mail, MapPin, Menu, MessageSquareText, Phone, Plus, Search, Send,
   Pencil, RotateCcw, Settings2, ShieldCheck, Sparkles, Users, X,
 } from 'lucide-react'
 import api, { getErrorMessage } from './services/api'
 import ProjectTourEditor from './components/admin/ProjectTourEditor'
+import BrandLoader from './components/ui/BrandLoader'
 import './assets/styles/processing.css'
 
 const RequestChart = lazy(() => import('./components/admin/RequestChart'))
@@ -24,7 +25,7 @@ function Logo({ light = false }) {
 function ProcessingOverlay({ message }) {
   return <div className="processing-overlay" role="status" aria-live="polite" aria-busy="true" aria-labelledby="processing-title" aria-describedby="processing-description">
     <div className="processing-card">
-      <LoaderCircle className="spin" size={34} aria-hidden="true" />
+      <BrandLoader label="" compact />
       <h2 id="processing-title">A processar</h2>
       <p id="processing-description">{message}</p>
     </div>
@@ -180,27 +181,48 @@ function Home() {
   const [projectsError, setProjectsError] = useState('')
   const [servicesError, setServicesError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const loadRequestRef = useRef(0)
   useEffect(() => {
-    let active = true
+    const requestId = ++loadRequestRef.current
     setProjectsLoading(true)
     setServicesLoading(true)
     setProjectsError('')
     setServicesError('')
     api.get('/projects/public')
-      .then(({ data }) => { if (active) setProjects((data.items || []).slice(0, 3)) })
-      .catch(() => { if (active) setProjectsError('Não foi possível carregar os projectos em destaque.') })
-      .finally(() => { if (active) setProjectsLoading(false) })
+      .then(({ data }) => {
+        if (requestId !== loadRequestRef.current) return
+        setProjects((data.items || []).slice(0, 3))
+        setProjectsLoading(false)
+      })
+      .catch(() => {
+        if (requestId !== loadRequestRef.current) return
+        setProjectsError('Não foi possível carregar os projectos em destaque.')
+        setProjectsLoading(false)
+      })
     api.get('/services/public')
-      .then(({ data }) => { if (active) setServices((data.items || []).map(item => item.name).slice(0, 6)) })
-      .catch(() => { if (active) setServicesError('Não foi possível carregar os serviços.') })
-      .finally(() => { if (active) setServicesLoading(false) })
-    return () => { active = false }
+      .then(({ data }) => {
+        if (requestId !== loadRequestRef.current) return
+        setServices((data.items || []).map(item => item.name).slice(0, 6))
+        setServicesLoading(false)
+      })
+      .catch(() => {
+        if (requestId !== loadRequestRef.current) return
+        setServicesError('Não foi possível carregar os serviços.')
+        setServicesLoading(false)
+      })
+    return () => {
+      if (loadRequestRef.current === requestId) loadRequestRef.current += 1
+    }
   }, [reloadKey])
+  if (reloadKey === 0 && (projectsLoading || servicesLoading)) {
+    return <BrandLoader className="home-page-loading" label="A carregar a página..." />
+  }
+
   return <>
     <section className="hero"><div className="hero-image" /><div className="hero-shade" /><div className="container hero-content"><span className="eyebrow eyebrow-light"><span /> ARQUITECTURA COM PROPÓSITO</span><h1>Espaços que<br />inspiram <em>o futuro.</em></h1><p>Unimos visão arquitectónica e excelência técnica para criar soluções que permanecem.</p><div className="hero-actions"><Link className="button button-gold" to="/orcamento">Fale-nos do seu projecto <ArrowRight size={16} /></Link><Link className="text-link text-link-light" to="/projectos">Explorar projectos <ArrowDown size={16} /></Link></div><div className="hero-note"><span className="hero-line" /><span>MAPUTO · MOÇAMBIQUE</span><span className="hero-index">01 — 04</span></div></div><div className="hero-stamp"><Compass size={18} /><span>IDEIAS QUE<br />GANHAM FORMA</span></div></section>
     <section className="intro-section"><div className="container intro-grid"><div><span className="eyebrow">01 / QUEM SOMOS</span><h2>O equilíbrio entre<br /><em>forma e função.</em></h2></div><div className="intro-copy"><p className="lead">Cada projecto é uma oportunidade de construir algo com significado.</p><p>Somos uma equipa multidisciplinar dedicada a transformar desafios em espaços funcionais, elegantes e sustentáveis. Acompanhamos cada etapa, da primeira ideia à entrega final.</p><Link className="text-link" to="/sobre">Conheça a nossa abordagem <ArrowRight size={16} /></Link></div><div className="intro-stats"><div><strong>12<span>+</span></strong><small>ANOS DE EXPERIÊNCIA</small></div><div><strong>86</strong><small>PROJECTOS REALIZADOS</small></div><div><strong>24</strong><small>ESPECIALISTAS</small></div></div></div></section>
-    <section className="services-section"><div className="container"><div className="section-heading"><div><span className="eyebrow">02 / O QUE FAZEMOS</span><h2>Soluções pensadas<br />para <em>ir mais longe.</em></h2></div><Link className="text-link" to="/servicos">Todos os serviços <ArrowRight size={16} /></Link></div>{servicesLoading ? <p className="page-loading-inline" role="status">A carregar serviços...</p> : servicesError ? <div className="notice notice-with-action error-notice" role="alert"><span>{servicesError}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div> : services.length ? <div className="service-grid">{services.map((service, i) => <Link className="service-card" to="/servicos" key={service}><span className="service-number">0{i + 1}</span><span className="service-icon">{[<Building2 />, <Layers3 />, <HardHat />, <ClipboardList />, <FolderKanban />, <Sparkles />][i % 6]}</span><h3>{service}</h3><span className="service-arrow"><ArrowUpRight size={17} /></span></Link>)}</div> : <p className="empty-list">Ainda não existem serviços publicados.</p>}</div></section>
-    <section className="projects-section"><div className="container"><div className="section-heading"><div><span className="eyebrow">03 / PORTFÓLIO</span><h2>Ideias que se<br /><em>tornaram realidade.</em></h2></div><Link className="text-link" to="/projectos">Ver portfólio completo <ArrowRight size={16} /></Link></div>{projectsLoading ? <p className="page-loading-inline" role="status">A carregar projectos...</p> : projectsError ? <div className="notice notice-with-action error-notice" role="alert"><span>{projectsError}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div> : projects.length ? <div className="project-grid">{projects.map((project, i) => <Link to={`/projectos/${project._id}`} className={`project-card project-${i + 1}`} key={project._id}><div className="project-image" style={{ backgroundImage: project.coverImage ? `url("${project.coverImage}")` : 'linear-gradient(135deg, #d9d4c9, #edf0ef)' }} /><div className="project-meta"><div><span>{project.category} <b>·</b> {project.year}</span><h3>{project.title || project.name}</h3><small><MapPin size={13} /> {project.location || project.city}</small></div><span className="round-arrow"><ArrowUpRight size={18} /></span></div></Link>)}</div> : <p className="empty-list">Ainda não existem projectos em destaque.</p>}</div></section>
+    <section className="services-section"><div className="container"><div className="section-heading"><div><span className="eyebrow">02 / O QUE FAZEMOS</span><h2>Soluções pensadas<br />para <em>ir mais longe.</em></h2></div><Link className="text-link" to="/servicos">Todos os serviços <ArrowRight size={16} /></Link></div>{servicesLoading ? <BrandLoader className="page-loading-inline" label="A carregar serviços..." /> : servicesError ? <div className="notice notice-with-action error-notice" role="alert"><span>{servicesError}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div> : services.length ? <div className="service-grid">{services.map((service, i) => <Link className="service-card" to="/servicos" key={service}><span className="service-number">0{i + 1}</span><span className="service-icon">{[<Building2 />, <Layers3 />, <HardHat />, <ClipboardList />, <FolderKanban />, <Sparkles />][i % 6]}</span><h3>{service}</h3><span className="service-arrow"><ArrowUpRight size={17} /></span></Link>)}</div> : <p className="empty-list">Ainda não existem serviços publicados.</p>}</div></section>
+    <section className="projects-section"><div className="container"><div className="section-heading"><div><span className="eyebrow">03 / PORTFÓLIO</span><h2>Ideias que se<br /><em>tornaram realidade.</em></h2></div><Link className="text-link" to="/projectos">Ver portfólio completo <ArrowRight size={16} /></Link></div>{projectsLoading ? <BrandLoader className="page-loading-inline" label="A carregar projectos..." /> : projectsError ? <div className="notice notice-with-action error-notice" role="alert"><span>{projectsError}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div> : projects.length ? <div className="project-grid">{projects.map((project, i) => <Link to={`/projectos/${project._id}`} className={`project-card project-${i + 1}`} key={project._id}><div className="project-image" style={{ backgroundImage: project.coverImage ? `url("${project.coverImage}")` : 'linear-gradient(135deg, #d9d4c9, #edf0ef)' }} /><div className="project-meta"><div><span>{project.category} <b>·</b> {project.year}</span><h3>{project.title || project.name}</h3><small><MapPin size={13} /> {project.location || project.city}</small></div><span className="round-arrow"><ArrowUpRight size={18} /></span></div></Link>)}</div> : <p className="empty-list">Ainda não existem projectos em destaque.</p>}</div></section>
     <section className="values-section"><div className="container values-grid"><div><span className="eyebrow eyebrow-light">04 / A NOSSA DIFERENÇA</span><h2>Rigor técnico.<br /><em>Visão humana.</em></h2><p>Excelência não é um detalhe. É o princípio que orienta cada decisão, cada traço e cada entrega.</p><Link className="button button-outline" to="/sobre">Descubra o que nos move <ArrowRight size={16} /></Link></div><div className="value-list"><div><span>01</span><div><h3>Escuta activa</h3><p>Compreendemos as suas necessidades antes de desenhar soluções.</p></div><ArrowUpRight size={18} /></div><div><span>02</span><div><h3>Precisão em cada detalhe</h3><p>Coordenação rigorosa entre arquitectura, engenharia e execução.</p></div><ArrowUpRight size={18} /></div><div><span>03</span><div><h3>Compromisso sustentável</h3><p>Projectamos com responsabilidade para as próximas gerações.</p></div><ArrowUpRight size={18} /></div></div></div></section>
     <section className="quote-band"><div className="container quote-band-inner"><span className="eyebrow">O PRÓXIMO PROJECTO PODE SER SEU</span><h2>Vamos construir<br /><em>algo extraordinário?</em></h2><Link className="button button-dark" to="/orcamento">Solicitar orçamento <ArrowRight size={16} /></Link><span className="quote-decoration">T.</span></div></section>
   </>
@@ -230,7 +252,7 @@ function Services() {
     return () => { active = false }
   }, [reloadKey])
   const icons = [<Building2 />, <Layers3 />, <HardHat />, <ClipboardList />, <FolderKanban />, <Sparkles />]
-  return <ContentPage eyebrow="COMPETÊNCIA INTEGRADA" title={<>Do conceito à obra,<br /><em>com confiança.</em></>} text="Um único parceiro para coordenar cada especialidade e transformar complexidade em clareza."><section className="page-content"><div className="container">{loading ? <p className="page-loading-inline" role="status">A carregar serviços...</p> : serviceError ? <div className="notice notice-with-action error-notice" role="alert"><span>{serviceError}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div> : services.length ? <div className="detail-service-grid">{services.map((service, i) => <article key={service._id}><span className="eyebrow">{String(service.order ?? i + 1).padStart(2, '0')} / {service.category || 'SERVIÇO'}</span><div className="service-icon">{icons[i % icons.length]}</div>{service.image && <img className="service-image" src={service.image} alt="" loading="lazy" />}<h2>{service.name}</h2><p>{service.description || 'Soluções profissionais adaptadas às necessidades de cada projecto.'}</p><Link className="text-link" to="/orcamento">Solicitar orçamento <ArrowRight size={15} /></Link></article>)}</div> : <p className="empty-list">Ainda não existem serviços publicados.</p>}</div></section></ContentPage>
+  return <ContentPage eyebrow="COMPETÊNCIA INTEGRADA" title={<>Do conceito à obra,<br /><em>com confiança.</em></>} text="Um único parceiro para coordenar cada especialidade e transformar complexidade em clareza."><section className="page-content"><div className="container">{loading ? <BrandLoader className="page-loading-inline" label="A carregar serviços..." /> : serviceError ? <div className="notice notice-with-action error-notice" role="alert"><span>{serviceError}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div> : services.length ? <div className="detail-service-grid">{services.map((service, i) => <article key={service._id}><span className="eyebrow">{String(service.order ?? i + 1).padStart(2, '0')} / {service.category || 'SERVIÇO'}</span><div className="service-icon">{icons[i % icons.length]}</div>{service.image && <img className="service-image" src={service.image} alt="" loading="lazy" />}<h2>{service.name}</h2><p>{service.description || 'Soluções profissionais adaptadas às necessidades de cada projecto.'}</p><Link className="text-link" to="/orcamento">Solicitar orçamento <ArrowRight size={15} /></Link></article>)}</div> : <p className="empty-list">Ainda não existem serviços publicados.</p>}</div></section></ContentPage>
 }
 
 function Portfolio() {
@@ -251,7 +273,7 @@ function Portfolio() {
   }, [reloadKey])
   const categories = ['Todos', ...new Set(projects.map(p => p.category).filter(Boolean))]
   const filtered = category === 'Todos' ? projects : projects.filter(p => p.category === category)
-  return <ContentPage eyebrow="PORTFÓLIO" title={<>Espaços com<br /><em>uma história.</em></>} text="Uma selecção de projectos onde visão, técnica e propósito se encontram."><section className="page-content"><div className="container"><div className="filter-row" aria-label="Filtrar projectos por categoria">{categories.map(item => <button key={item} type="button" aria-pressed={category === item} className={category === item ? 'filter-chip active' : 'filter-chip'} onClick={() => setCategory(item)}>{item}</button>)}</div>{error && <div className="notice notice-with-action error-notice" role="alert"><span>{error}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div>}{loading ? <p className="page-loading-inline" role="status">A carregar projectos...</p> : error ? null : filtered.length ? <div className="portfolio-grid">{filtered.map(project => <Link to={`/projectos/${project._id}`} className="portfolio-card" key={project._id}><div className="portfolio-image" style={{ backgroundImage: project.coverImage ? `url("${project.coverImage}")` : 'linear-gradient(135deg, #d9d4c9, #edf0ef)' }}><span>{project.category}</span></div><div className="portfolio-details"><span className="eyebrow">{project.year || 'PROJECTO'} · {project.location || 'MOÇAMBIQUE'}</span><h3>{project.title || project.name}</h3><p>{project.description || 'Um projecto desenvolvido com atenção à identidade, à funcionalidade e ao contexto.'}</p><span className="portfolio-view-link">Ver projecto <ArrowUpRight size={14} /></span></div></Link>)}</div> : <p className="empty-list">{projects.length ? 'Não existem projectos nesta categoria.' : 'Ainda não existem projectos publicados.'}</p>}</div></section></ContentPage>
+  return <ContentPage eyebrow="PORTFÓLIO" title={<>Espaços com<br /><em>uma história.</em></>} text="Uma selecção de projectos onde visão, técnica e propósito se encontram."><section className="page-content"><div className="container"><div className="filter-row" aria-label="Filtrar projectos por categoria">{categories.map(item => <button key={item} type="button" aria-pressed={category === item} className={category === item ? 'filter-chip active' : 'filter-chip'} onClick={() => setCategory(item)}>{item}</button>)}</div>{error && <div className="notice notice-with-action error-notice" role="alert"><span>{error}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente</button></div>}{loading ? <BrandLoader className="page-loading-inline" label="A carregar projectos..." /> : error ? null : filtered.length ? <div className="portfolio-grid">{filtered.map(project => <Link to={`/projectos/${project._id}`} className="portfolio-card" key={project._id}><div className="portfolio-image" style={{ backgroundImage: project.coverImage ? `url("${project.coverImage}")` : 'linear-gradient(135deg, #d9d4c9, #edf0ef)' }}><span>{project.category}</span></div><div className="portfolio-details"><span className="eyebrow">{project.year || 'PROJECTO'} · {project.location || 'MOÇAMBIQUE'}</span><h3>{project.title || project.name}</h3><p>{project.description || 'Um projecto desenvolvido com atenção à identidade, à funcionalidade e ao contexto.'}</p><span className="portfolio-view-link">Ver projecto <ArrowUpRight size={14} /></span></div></Link>)}</div> : <p className="empty-list">{projects.length ? 'Não existem projectos nesta categoria.' : 'Ainda não existem projectos publicados.'}</p>}</div></section></ContentPage>
 }
 
 function ProjectDetails() {
@@ -317,7 +339,7 @@ function ProjectDetails() {
     && project.tour.rooms?.some(room => room.id === project.tour.initialRoomId && room.panorama?.url),
   )
 
-  if (loading) return <div className="project-loading"><LoaderCircle className="spin" /> A carregar projecto...</div>
+  if (loading) return <BrandLoader className="project-loading" label="A carregar projecto..." />
   if (!project) return <ContentPage eyebrow="PROJECTO NÃO ENCONTRADO" title={<>Este projecto<br /><em>não está disponível.</em></>} text={error}><section className="page-content"><div className="container project-error-actions"><button className="button button-dark" type="button" onClick={() => setReloadKey(value => value + 1)}>Tentar novamente <RotateCcw size={15} /></button><Link className="text-link" to="/projectos"><ArrowLeft size={15} /> Voltar ao portfólio</Link></div></section></ContentPage>
 
   return <>
@@ -328,8 +350,8 @@ function ProjectDetails() {
       <div className="container">
         <div className="project-description-grid" id="project-information"><div><span className="eyebrow">CONCEITO DO PROJECTO</span><h2>Desenhado para<br /><em>ser vivido.</em></h2></div><p>{project.description || 'Explore este projecto arquitectónico e conheça as suas diferentes perspectivas.'}</p></div>
         {tourAvailable
-          ? <Suspense fallback={<div className="tour-panorama-stage grid place-items-center text-sm text-white" role="status">A preparar o tour 360°...</div>}><ProjectTourViewer key={project._id} tour={project.tour} title={project.title || project.name} /></Suspense>
-          : <Suspense fallback={<div className="project-showcase grid min-h-[48vh] place-items-center bg-[#142b45] text-white" role="status">A preparar a apresentação imersiva...</div>}><ProjectShowcase project={presentationProject} /></Suspense>}
+          ? <Suspense fallback={<BrandLoader className="tour-panorama-stage tour-panorama-loading" label="A preparar o tour 360°..." inverse />}><ProjectTourViewer key={project._id} tour={project.tour} title={project.title || project.name} /></Suspense>
+          : <Suspense fallback={<BrandLoader className="project-showcase" label="A preparar a apresentação imersiva..." inverse />}><ProjectShowcase project={presentationProject} /></Suspense>}
         <section className="property-gallery" aria-labelledby="property-gallery-title">
           <div className="property-gallery-heading"><div><span className="eyebrow">GALERIA DO IMÓVEL</span><h2 id="property-gallery-title">Imagens do projecto</h2></div><span>{galleryImages.length} {galleryImages.length === 1 ? 'imagem' : 'imagens'}</span></div>
           {galleryImages.length > 0
@@ -551,8 +573,8 @@ function Dashboard() {
     {error && <div className="notice notice-with-action error-notice" role="alert"><span>{error}</span><button className="button button-quiet" type="button" onClick={loadStats} disabled={loading}>Tentar novamente</button></div>}
     <div className="metric-grid">{cards.map(([label, value, Icon]) => <article className="metric-card" key={label}><div className="metric-top"><span>{label}</span><i><Icon size={17} /></i></div><strong>{value}</strong><small>{loading ? 'A carregar dados...' : 'Dados actualizados em tempo real'}</small></article>)}</div>
     <div className="dashboard-grid">
-      <section className="admin-panel chart-panel"><div className="panel-heading"><div><h2>Pedidos recebidos</h2><p>Volume mensal de pedidos de orçamento</p></div><span className="chart-period">Últimos 6 meses</span></div>{loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" /> A carregar dados...</div> : stats?.monthly?.length ? <Suspense fallback={<div className="loading-state" role="status"><LoaderCircle className="spin" /> A carregar gráfico...</div>}><RequestChart data={stats.monthly} /></Suspense> : <div className="empty-chart"><BarChart3 /><span>Ainda não existem dados suficientes para apresentar o gráfico.</span></div>}</section>
-      <section className="admin-panel recent-panel"><div className="panel-heading"><div><h2>Pedidos recentes</h2><p>Seleccione um pedido para consultar os detalhes</p></div><Link to="/admin/pedidos">Ver todos <ArrowRight size={14} /></Link></div>{loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" /> A carregar pedidos...</div> : stats?.recentRequests?.length ? <div className="recent-list">{stats.recentRequests.map(item => <button className="recent-item recent-item-button" type="button" key={item._id} onClick={event => { setRequestError(''); selectedRequestTriggerRef.current = event.currentTarget; setSelectedRequest(item) }}><span className="recent-icon"><MessageSquareText size={16} /></span><span className="recent-item-copy"><strong>{item.name}</strong><small>{item.service || 'Pedido de orçamento'}</small></span><span className="status-pill">{item.status}</span><ArrowRight className="recent-item-arrow" size={15} /></button>)}</div> : <div className="empty-list"><ClipboardList /><strong>Sem pedidos recentes</strong><span>Os novos pedidos aparecerão aqui.</span></div>}</section>
+      <section className="admin-panel chart-panel"><div className="panel-heading"><div><h2>Pedidos recebidos</h2><p>Volume mensal de pedidos de orçamento</p></div><span className="chart-period">Últimos 6 meses</span></div>{loading ? <BrandLoader className="loading-state" label="A carregar dados..." compact /> : stats?.monthly?.length ? <Suspense fallback={<BrandLoader className="loading-state" label="A carregar gráfico..." compact />}><RequestChart data={stats.monthly} /></Suspense> : <div className="empty-chart"><BarChart3 /><span>Ainda não existem dados suficientes para apresentar o gráfico.</span></div>}</section>
+      <section className="admin-panel recent-panel"><div className="panel-heading"><div><h2>Pedidos recentes</h2><p>Seleccione um pedido para consultar os detalhes</p></div><Link to="/admin/pedidos">Ver todos <ArrowRight size={14} /></Link></div>{loading ? <BrandLoader className="loading-state" label="A carregar pedidos..." compact /> : stats?.recentRequests?.length ? <div className="recent-list">{stats.recentRequests.map(item => <button className="recent-item recent-item-button" type="button" key={item._id} onClick={event => { setRequestError(''); selectedRequestTriggerRef.current = event.currentTarget; setSelectedRequest(item) }}><span className="recent-icon"><MessageSquareText size={16} /></span><span className="recent-item-copy"><strong>{item.name}</strong><small>{item.service || 'Pedido de orçamento'}</small></span><span className="status-pill">{item.status}</span><ArrowRight className="recent-item-arrow" size={15} /></button>)}</div> : <div className="empty-list"><ClipboardList /><strong>Sem pedidos recentes</strong><span>Os novos pedidos aparecerão aqui.</span></div>}</section>
     </div>
     {selectedRequest && <div className="request-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedRequest(null) }}>
       <section ref={selectedRequestDialogRef} className="request-detail-modal" role="dialog" aria-modal="true" aria-labelledby="request-detail-title" aria-describedby="request-detail-help">
@@ -635,7 +657,7 @@ function LogsPage() {
         <span className="logs-count">{result.total} registos</span>
       </div>
       {error && <p className="notice error-notice" role="alert">{error} Use “Actualizar” para tentar novamente.</p>}
-      {loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" /> A carregar logs...</div> : error ? null : result.items.length ? (
+      {loading ? <BrandLoader className="loading-state" label="A carregar logs..." compact /> : error ? null : result.items.length ? (
         <div className="logs-list">
           {type === 'activity' ? result.items.map(item => (
             <article className="log-entry" key={item._id}>
@@ -1032,7 +1054,7 @@ function ResourcePage({ resource, title, description, user }) {
           {(query || status) && <button className="button button-quiet" type="button" onClick={() => { setQuery(''); setStatus('') }}>Limpar filtros</button>}
         </div>
         {error && <div className="notice notice-with-action error-notice" role="alert"><span>{error}</span><button className="button button-quiet" type="button" onClick={() => setReloadKey(value => value + 1)} disabled={loading}>Tentar novamente</button></div>}
-        {loading ? <div className="loading-state" role="status"><LoaderCircle className="spin" /> A carregar registos...</div> : error ? null : items.length ? (
+        {loading ? <BrandLoader className="loading-state" label="A carregar registos..." compact /> : error ? null : items.length ? (
           <div className="table-scroll">
             <table>
               <thead><tr><th>Nome / Título</th><th>Contacto / Detalhe</th><th>Data</th><th>Estado</th><th></th></tr></thead>
@@ -1066,7 +1088,7 @@ function AdminApp() {
   const navigate = useNavigate()
   useEffect(() => { api.get('/auth/me').then(({ data }) => setUser(data.user)).catch(() => setUser(null)).finally(() => setChecking(false)) }, [])
   async function logout() { try { await api.post('/auth/logout') } finally { setUser(null); navigate('/admin/login') } }
-  if (checking) return <div className="app-loading" role="status"><LoaderCircle className="spin" /> A verificar sessão...</div>
+  if (checking) return <BrandLoader className="app-loading" label="A verificar sessão..." />
   if (!user) return <Routes><Route path="login" element={<AdminLogin onLogin={setUser} />} /><Route path="*" element={<NavigateToLogin />} /></Routes>
   return <AdminLayout user={user} logout={logout}><Routes><Route index element={<Dashboard />} /><Route path="clientes" element={<ResourcePage resource="clients" title="Clientes" description="Consulte e acompanhe a sua carteira de clientes." user={user} />} /><Route path="pedidos" element={<ResourcePage resource="quote-requests" title="Pedidos" description="Acompanhe pedidos de orçamento e actualize o seu estado." user={user} />} /><Route path="propostas" element={<ResourcePage resource="quotations" title="Propostas" description="Crie e acompanhe propostas comerciais." user={user} />} /><Route path="projectos" element={<ResourcePage resource="projects" title="Projectos" description="Acompanhe a execução dos projectos da empresa." user={user} />} /><Route path="servicos" element={<ResourcePage resource="services" title="Serviços" description="Mantenha os serviços apresentados no website." user={user} />} /><Route path="logs" element={user.role === 'admin' ? <LogsPage /> : <Navigate to="/admin" replace />} /><Route path="*" element={<Dashboard />} /></Routes></AdminLayout>
 }

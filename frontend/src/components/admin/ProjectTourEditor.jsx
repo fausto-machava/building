@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ImagePlus, LoaderCircle, Plus, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ImagePlus, Plus, Trash2, X } from 'lucide-react'
 import api, { getErrorMessage } from '../../services/api'
+import BrandLoader from '../ui/BrandLoader'
 
 const TourPanoramaCanvas = lazy(() => import('../tour/TourPanoramaCanvas'))
 
@@ -21,7 +22,7 @@ function UploadProgress({ label, progress }) {
   return (
     <div className="w-full max-w-xs">
       <div className="mb-1 flex items-center justify-between gap-2 text-xs text-slate-600" role="status">
-        <span className="flex items-center gap-2"><LoaderCircle className="animate-spin" size={14} />{label}</span>
+        <BrandLoader label={label} mini />
         <span>{progress}%</span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label={label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}>
@@ -401,7 +402,7 @@ export default function ProjectTourEditor({ projectId, initialTour, onDirtyChang
           >Pré-visualizar tour</button>
           {dirty && (
             <button className="button button-dark" type="button" disabled={busy} onClick={saveStructure}>
-              {saving ? <LoaderCircle className="animate-spin" size={15} /> : <Check size={15} />}
+              {saving ? <BrandLoader label="" mini /> : <Check size={15} />}
               {saving ? 'A guardar...' : 'Guardar alterações'}
             </button>
           )}
@@ -637,7 +638,7 @@ export default function ProjectTourEditor({ projectId, initialTour, onDirtyChang
                     </header>
                     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,0.8fr)]">
                       <div className="min-w-0">
-                        <Suspense fallback={<div className="tour-panorama-stage grid place-items-center text-sm text-white">A preparar o editor 360°...</div>}>
+                        <Suspense fallback={<BrandLoader className="tour-panorama-stage tour-panorama-loading" label="A preparar o editor 360°..." inverse />}>
                           <TourPanoramaCanvas
                             ref={panoramaEditorRef}
                             panorama={editingLinksRoom.panorama.url}
@@ -725,7 +726,7 @@ export default function ProjectTourEditor({ projectId, initialTour, onDirtyChang
                           </div>
                         ) : <p className="text-sm text-slate-500">Ainda não existem setas neste compartimento.</p>}
                         <button className="button button-dark w-full" type="button" disabled={busy || !dirty} onClick={saveStructure}>
-                          {saving ? <LoaderCircle className="animate-spin" size={15} /> : <Check size={15} />}
+                          {saving ? <BrandLoader label="" mini /> : <Check size={15} />}
                           {saving ? 'A guardar tour...' : 'Guardar setas'}
                         </button>
                       </aside>
@@ -803,7 +804,7 @@ export default function ProjectTourEditor({ projectId, initialTour, onDirtyChang
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
           {notice && <p className="text-sm text-slate-600" role="status" aria-live="polite">{notice}</p>}
           <button className="button button-dark ml-auto" type="button" disabled={busy || !dirty} onClick={saveStructure}>
-            {saving ? <LoaderCircle className="animate-spin" size={15} /> : <Check size={15} />}
+            {saving ? <BrandLoader label="" mini /> : <Check size={15} />}
             {saving ? 'A guardar tour...' : 'Guardar pisos e compartimentos'}
           </button>
         </footer>
