@@ -2,11 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { once } from 'node:events'
 import jwt from 'jsonwebtoken'
+import { User } from '../src/models/index.js'
 
 process.env.NODE_ENV = 'test'
 const { default: app } = await import('../src/app.js')
 
 test('tour upload, edit and delete routes require authentication', async context => {
+  const originalFindById = User.findById
+  User.findById = () => ({
+    select: async () => ({ role: 'commercial-manager', isActive: true }),
+  })
+  context.after(() => { User.findById = originalFindById })
   const server = app.listen(0)
   await once(server, 'listening')
   context.after(() => new Promise((resolve, reject) => {
@@ -45,6 +51,19 @@ test('tour upload, edit and delete routes require authentication', async context
     body: JSON.stringify({ floors: [], rooms: [], links: [] }),
   })
   assert.equal(forbidden.status, 403, 'roles without project access must be denied')
+
+  const usersResponse = await fetch(`http://127.0.0.1:${port}/api/admin/users`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  assert.equal(usersResponse.status, 403, 'only administrators can manage users')
+
+  User.findById = () => ({
+    select: async () => ({ role: 'commercial-manager', isActive: false }),
+  })
+  const inactiveResponse = await fetch(`http://127.0.0.1:${port}/api/admin/users`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  assert.equal(inactiveResponse.status, 401, 'inactive accounts cannot keep using existing sessions')
 })
 
 test('3D model upload routes are no longer available', async context => {

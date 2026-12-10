@@ -119,13 +119,17 @@ const statusValues = {
   quotations: ['Rascunho', 'Enviada', 'Em negociação', 'Aceite', 'Rejeitada', 'Expirada'],
   projects: ['Planeamento', 'Em execução', 'Suspenso', 'Concluído', 'Cancelado'],
 }
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const token = req.cookies?.session || req.get('authorization')?.replace(/^Bearer\s+/i, '')
   if (!token) return res.status(401).json({ message: 'Autenticação necessária.' })
   try {
     req.auth = jwt.verify(token, getJwtSecret(), { issuer: 'arqcons-platform' })
+    const user = await User.findById(req.auth.sub).select('role isActive')
+    if (!user?.isActive) return res.status(401).json({ message: 'A conta está inactiva.' })
+    req.auth.role = user.role
     next()
-  } catch {
+  } catch (error) {
+    if (error?.name !== 'JsonWebTokenError' && error?.name !== 'TokenExpiredError') return next(error)
     return res.status(401).json({ message: 'Sessão inválida ou expirada.' })
   }
 }
@@ -211,6 +215,8 @@ app.post('/api/auth/login', [
   try {
     const user = await User.findOne({ email: req.body.email, isActive: true }).select('+password')
     if (!user || !(await user.verifyPassword(req.body.password))) return res.status(401).json({ message: 'Email ou palavra-passe incorrectos.' })
+    user.lastLoginAt = new Date()
+    await user.save()
     const token = jwt.sign({ sub: user.id, role: user.role }, getJwtSecret(), { expiresIn: '8h', issuer: 'arqcons-platform' })
     res.cookie('session', token, cookieOptions())
     return res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } })
@@ -227,6 +233,124 @@ app.get('/api/auth/me', authenticate, async (req, res, next) => {
     const user = await User.findById(req.auth.sub).select('name email role isActive')
     if (!user?.isActive) return res.status(401).json({ message: 'A conta está inactiva.' })
     res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } })
+  } catch (error) { next(error) }
+})
+
+const userRoles = ['admin', 'commercial-manager', 'project-manager']
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive,
+    lastLoginAt: user.lastLoginAt,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  }
+}
+
+async function ensureNotLastActiveAdmin(user, changes) {
+  const removesAdminAccess = user.role === 'admin' && user.isActive
+    && (changes.role !== undefined && changes.role !== 'admin' || changes.isActive === false)
+  if (!removesAdminAccess) return false
+  const activeAdmins = await User.countDocuments({ role: 'admin', isActive: true })
+  return activeAdmins <= 1
+}
+
+app.get('/api/admin/users', authenticate, authorize(roles.admin), async (req, res, next) => {
+  try {
+    const query = {}
+    if (req.query.role && userRoles.includes(req.query.role)) query.role = req.query.role
+    if (req.query.status === 'active') query.isActive = true
+    if (req.query.status === 'inactive') query.isActive = false
+    if (req.query.search?.trim()) {
+      const search = req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+      ]
+    }
+    const users = await User.find(query).sort({ createdAt: -1 }).select('name email role isActive lastLoginAt createdAt updatedAt')
+    res.json({ items: users.map(publicUser) })
+  } catch (error) { next(error) }
+})
+
+app.post('/api/admin/users', [
+  authenticate,
+  authorize(roles.admin),
+  body('name').trim().isLength({ min: 2, max: 120 }).withMessage('O nome deve ter entre 2 e 120 caracteres.'),
+  body('email').isEmail().withMessage('Introduza um email válido.').normalizeEmail(),
+  body('password').isLength({ min: 12, max: 200 }).withMessage('A palavra-passe deve ter pelo menos 12 caracteres.'),
+  body('role').isIn(userRoles).withMessage('Seleccione um papel válido.'),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const user = await User.create({
+      name: req.body.name,
+      email: req.body.email,
+      password: req.body.password,
+      role: req.body.role,
+      isActive: true,
+    })
+    await logActivity(req.auth.sub, 'user-created', 'users', user.id, req.body.role)
+    res.status(201).json({ item: publicUser(user) })
+  } catch (error) {
+    if (error?.code === 11000) return res.status(409).json({ message: 'Já existe um utilizador com este email.' })
+    next(error)
+  }
+})
+
+app.patch('/api/admin/users/:id', [
+  authenticate,
+  authorize(roles.admin),
+  body('name').optional().trim().isLength({ min: 2, max: 120 }).withMessage('O nome deve ter entre 2 e 120 caracteres.'),
+  body('email').optional().isEmail().withMessage('Introduza um email válido.').normalizeEmail(),
+  body('password').optional().isLength({ min: 12, max: 200 }).withMessage('A palavra-passe deve ter pelo menos 12 caracteres.'),
+  body('role').optional().isIn(userRoles).withMessage('Seleccione um papel válido.'),
+  body('isActive').optional().isBoolean().withMessage('O estado do utilizador é inválido.'),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const user = await User.findById(req.params.id)
+    if (!user) return res.status(404).json({ message: 'Utilizador não encontrado.' })
+    const changes = {
+      name: req.body.name,
+      email: req.body.email,
+      role: req.body.role,
+      isActive: req.body.isActive,
+      password: req.body.password,
+    }
+    if (user.id === req.auth.sub && (changes.role !== undefined || changes.isActive === false)) {
+      return res.status(400).json({ message: 'Não pode alterar o seu próprio papel ou desactivar a sua conta.' })
+    }
+    if (await ensureNotLastActiveAdmin(user, changes)) {
+      return res.status(400).json({ message: 'Não pode remover o último administrador activo.' })
+    }
+    for (const [key, value] of Object.entries(changes)) {
+      if (value !== undefined) user[key] = value
+    }
+    await user.save()
+    await logActivity(req.auth.sub, 'user-updated', 'users', user.id, changes.role || changes.isActive === false ? 'access-updated' : 'profile-updated')
+    res.json({ item: publicUser(user) })
+  } catch (error) {
+    if (error?.code === 11000) return res.status(409).json({ message: 'Já existe um utilizador com este email.' })
+    next(error)
+  }
+})
+
+app.delete('/api/admin/users/:id', authenticate, authorize(roles.admin), async (req, res, next) => {
+  try {
+    const user = await User.findById(req.params.id)
+    if (!user) return res.status(404).json({ message: 'Utilizador não encontrado.' })
+    if (user.id === req.auth.sub) return res.status(400).json({ message: 'Não pode remover a sua própria conta.' })
+    if (await ensureNotLastActiveAdmin(user, { isActive: false })) {
+      return res.status(400).json({ message: 'Não pode remover o último administrador activo.' })
+    }
+    await User.findByIdAndDelete(user.id)
+    await logActivity(req.auth.sub, 'user-deleted', 'users', user.id)
+    res.status(204).end()
   } catch (error) { next(error) }
 })
 

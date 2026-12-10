@@ -91,6 +91,12 @@ O seed do administrador não é executado automaticamente no deploy. Se a base A
 
 Para a lista de acesso de rede do Atlas, permita o acesso de saída do Render conforme as opções disponíveis no plano; restringir por IP é preferível. Não use uma lista de acesso aberta sem compreender o risco. As variáveis marcadas `sync: false` no Blueprint devem ser preenchidas no painel do Render e nunca devem ser adicionadas ao repositório. Cloudinary e SMTP são opcionais e podem ser configurados depois no painel do serviço.
 
+### Gestão de utilizadores e acessos
+
+No painel administrativo, utilizadores com o papel **Administrador** podem abrir **Utilizadores** para criar contas, alterar nome, email, papel e palavra-passe, activar ou desactivar o acesso e remover utilizadores. Os papéis disponíveis são Administrador (acesso total), Comercial (clientes, pedidos e propostas) e Gestão de projectos (projectos, imagens e tours).
+
+Uma conta não pode remover ou desactivar a própria sessão, e o sistema impede a remoção do último administrador activo. Alterações de papel ou estado são verificadas em cada pedido autenticado, por isso uma sessão existente perde o acesso imediatamente quando o utilizador é desactivado ou tem o papel alterado.
+
 ## Funcionalidades incluídas
 
 - Website responsivo em português com páginas institucionais, serviços, portfólio, contactos e formulário de orçamento em etapas.

@@ -253,6 +253,91 @@
   outline-offset: -3px;
 }
 
+.user-management-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.user-management-form {
+  margin-bottom: 18px;
+  padding: 22px;
+}
+
+.user-management-form form {
+  margin-top: 18px;
+}
+
+.user-management-form .form-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.user-management-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.user-management-form label > span,
+.user-management-form label > small {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.user-management-form input,
+.user-management-form select {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.user-active-toggle {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 10px !important;
+  margin-top: 16px;
+  font-weight: 500 !important;
+}
+
+.user-active-toggle input {
+  width: 16px !important;
+  min-height: 16px !important;
+  margin: 0;
+  accent-color: var(--navy);
+}
+
+.user-active-toggle > span {
+  display: grid;
+  gap: 3px;
+}
+
+.user-role-label {
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.status-active {
+  background: #edf7f0;
+  color: #3d7252;
+}
+
+.status-inactive {
+  background: #f4f4f4;
+  color: #7d858d;
+}
+
+.user-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 @media (max-width: 640px) {
   .admin-sidebar-backdrop {
     position: fixed;
@@ -288,6 +373,14 @@
   .metric-card > small {
     font-size: 9px;
     line-height: 1.45;
+  }
+
+  .user-management-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .user-management-form .form-fields {
+    grid-template-columns: 1fr;
   }
 }
 

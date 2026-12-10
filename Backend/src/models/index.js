@@ -9,6 +9,7 @@ const userSchema = new Schema({
   password: { type: String, required: true, minlength: 10, select: false },
   role: { type: String, enum: ['admin', 'commercial-manager', 'project-manager'], default: 'commercial-manager', index: true },
   isActive: { type: Boolean, default: true },
+  lastLoginAt: { type: Date },
 }, { timestamps: true })
 
 userSchema.pre('save', async function hashPassword() {

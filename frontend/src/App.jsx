@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import api, { getErrorMessage } from './services/api'
 import ProjectTourEditor from './components/admin/ProjectTourEditor'
+import UserManagement from './components/admin/UserManagement'
 import ProjectGallery from './components/projects/ProjectGallery'
 import BrandLoader from './components/ui/BrandLoader'
 import './assets/styles/processing.css'
@@ -18,6 +19,11 @@ const ProjectTourViewer = lazy(() => import('./components/tour/ProjectTourViewer
 const ProjectShowcase = lazy(() => import('./components/showcase/ProjectShowcase'))
 
 const projectStatusOptions = ['Planeamento', 'Em execução', 'Suspenso', 'Concluído', 'Cancelado']
+const roleLabels = {
+  admin: 'Administrador',
+  'commercial-manager': 'Comercial',
+  'project-manager': 'Gestão de projectos',
+}
 
 function Logo({ light = false }) {
   return <Link to="/" className={`brand ${light ? 'brand-light' : ''}`} aria-label="ARQCONS, página inicial"><img className="brand-icon" src="/ico.png" alt="" /><span className="brand-name">ARQCONS<small>D O P R O J E C T O À O B R A</small></span></Link>
@@ -452,6 +458,7 @@ const menuItems = [
   { label: 'Propostas', path: '/admin/propostas', icon: FileText, resource: 'quotations' },
   { label: 'Projectos', path: '/admin/projectos', icon: FolderKanban, resource: 'projects' },
   { label: 'Serviços', path: '/admin/servicos', icon: Layers3, resource: 'services' },
+  { label: 'Utilizadores', path: '/admin/utilizadores', icon: ShieldCheck, adminOnly: true },
   { label: 'Logs', path: '/admin/logs', icon: ClipboardList, adminOnly: true },
 ]
 function AdminLayout({ user, logout, children }) {
@@ -498,7 +505,7 @@ function AdminLayout({ user, logout, children }) {
       <div className="admin-brand"><Logo light /><button type="button" onClick={() => setMobile(false)} className="icon-button sidebar-close" aria-label="Fechar menu"><X /></button></div>
       <span className="sidebar-label">MENU PRINCIPAL</span>
       <nav>{visibleMenuItems.map(({ label, path, icon: Icon }) => <NavLink key={path} to={path} end={path === '/admin'} onClick={() => setMobile(false)}><Icon size={17} />{label}</NavLink>)}</nav>
-      <div className="sidebar-bottom"><Link to="/" className="site-back"><ArrowLeft size={15} /> Voltar ao website</Link><div className="admin-user"><span>{user.name?.slice(0, 1).toUpperCase() || 'A'}</span><div><strong>{user.name}</strong><small>{user.role}</small></div><button type="button" className="icon-button" onClick={logout} title="Terminar sessão" aria-label="Terminar sessão"><LogOut size={16} /></button></div></div>
+      <div className="sidebar-bottom"><Link to="/" className="site-back"><ArrowLeft size={15} /> Voltar ao website</Link><div className="admin-user"><span>{user.name?.slice(0, 1).toUpperCase() || 'A'}</span><div><strong>{user.name}</strong><small>{roleLabels[user.role] || user.role}</small></div><button type="button" className="icon-button" onClick={logout} title="Terminar sessão" aria-label="Terminar sessão"><LogOut size={16} /></button></div></div>
     </aside>
     <main className="admin-main" id="admin-main" tabIndex="-1">
       <header className="admin-topbar"><button ref={menuButtonRef} className="icon-button admin-menu-toggle" type="button" onClick={() => setMobile(true)} aria-label="Abrir menu principal" aria-expanded={mobile} aria-controls="admin-sidebar"><Menu /></button><div className="breadcrumb">ARQCONS <ChevronRight size={14} /> PAINEL</div><div className="admin-top-actions"><span className="admin-date">{new Intl.DateTimeFormat('pt-PT', { dateStyle: 'long' }).format(new Date())}</span><span className="admin-avatar" aria-label={`Utilizador ${user.name}`}>{user.name?.slice(0, 1).toUpperCase()}</span></div></header>
@@ -631,6 +638,9 @@ function LogsPage() {
     created: 'Criou registo',
     updated: 'Actualizou registo',
     'status-updated': 'Alterou estado',
+    'user-created': 'Criou utilizador',
+    'user-updated': 'Actualizou utilizador',
+    'user-deleted': 'Removeu utilizador',
     archived: 'Arquivou registo',
     deleted: 'Eliminou registo',
   }
@@ -640,6 +650,7 @@ function LogsPage() {
     quotations: 'Proposta',
     'quote-requests': 'Pedido',
     services: 'Serviço',
+    users: 'Utilizador',
   }
 
   return <>
@@ -1089,7 +1100,7 @@ function AdminApp() {
   async function logout() { try { await api.post('/auth/logout') } finally { setUser(null); navigate('/admin/login') } }
   if (checking) return <BrandLoader className="app-loading" label="A verificar sessão..." />
   if (!user) return <Routes><Route path="login" element={<AdminLogin onLogin={setUser} />} /><Route path="*" element={<NavigateToLogin />} /></Routes>
-  return <AdminLayout user={user} logout={logout}><Routes><Route index element={<Dashboard />} /><Route path="clientes" element={<ResourcePage resource="clients" title="Clientes" description="Consulte e acompanhe a sua carteira de clientes." user={user} />} /><Route path="pedidos" element={<ResourcePage resource="quote-requests" title="Pedidos" description="Acompanhe pedidos de orçamento e actualize o seu estado." user={user} />} /><Route path="propostas" element={<ResourcePage resource="quotations" title="Propostas" description="Crie e acompanhe propostas comerciais." user={user} />} /><Route path="projectos" element={<ResourcePage resource="projects" title="Projectos" description="Acompanhe a execução dos projectos da empresa." user={user} />} /><Route path="servicos" element={<ResourcePage resource="services" title="Serviços" description="Mantenha os serviços apresentados no website." user={user} />} /><Route path="logs" element={user.role === 'admin' ? <LogsPage /> : <Navigate to="/admin" replace />} /><Route path="*" element={<Dashboard />} /></Routes></AdminLayout>
+  return <AdminLayout user={user} logout={logout}><Routes><Route index element={<Dashboard />} /><Route path="clientes" element={<ResourcePage resource="clients" title="Clientes" description="Consulte e acompanhe a sua carteira de clientes." user={user} />} /><Route path="pedidos" element={<ResourcePage resource="quote-requests" title="Pedidos" description="Acompanhe pedidos de orçamento e actualize o seu estado." user={user} />} /><Route path="propostas" element={<ResourcePage resource="quotations" title="Propostas" description="Crie e acompanhe propostas comerciais." user={user} />} /><Route path="projectos" element={<ResourcePage resource="projects" title="Projectos" description="Acompanhe a execução dos projectos da empresa." user={user} />} /><Route path="servicos" element={<ResourcePage resource="services" title="Serviços" description="Mantenha os serviços apresentados no website." user={user} />} /><Route path="utilizadores" element={user.role === 'admin' ? <UserManagement currentUser={user} /> : <Navigate to="/admin" replace />} /><Route path="logs" element={user.role === 'admin' ? <LogsPage /> : <Navigate to="/admin" replace />} /><Route path="*" element={<Dashboard />} /></Routes></AdminLayout>
 }
 
 function NavigateToLogin() {
