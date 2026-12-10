@@ -151,27 +151,152 @@
 
 .property-gallery-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: clamp(190px, 18vw, 285px);
+  gap: 14px;
 }
 
-.property-gallery-grid a {
+.property-gallery-item {
+  position: relative;
   display: block;
+  grid-column: span 4;
   overflow: hidden;
-  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
   background: #edf0ef;
+  color: #fff;
+  cursor: zoom-in;
 }
 
-.property-gallery-grid img {
+.property-gallery-item-1 {
+  grid-column: span 8;
+  grid-row: span 2;
+}
+
+.property-gallery-item-4,
+.property-gallery-item-5 {
+  grid-column: span 6;
+}
+
+.property-gallery-grid-1 .property-gallery-item-1,
+.property-gallery-grid-2 .property-gallery-item,
+.property-gallery-grid-4 .property-gallery-item-4,
+.property-gallery-grid-6 .property-gallery-item-4,
+.property-gallery-grid-6 .property-gallery-item-5,
+.property-gallery-grid-6 .property-gallery-item-6 {
+  grid-column: span 4;
+}
+
+.property-gallery-grid-1 .property-gallery-item-1,
+.property-gallery-grid-2 .property-gallery-item {
+  grid-column: span 6;
+}
+
+.property-gallery-grid-2 .property-gallery-item-1 {
+  grid-row: span 1;
+}
+
+.property-gallery-grid-4 .property-gallery-item-4 {
+  grid-column: 1 / -1;
+}
+
+.property-gallery-item img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform .3s ease;
+  transition: transform .45s ease, filter .3s ease;
 }
 
-.property-gallery-grid a:hover img {
+.property-gallery-item:hover img,
+.property-gallery-item:focus-visible img {
   transform: scale(1.035);
+  filter: brightness(.88);
+}
+
+.property-gallery-caption {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 34px 17px 15px;
+  background: linear-gradient(transparent, rgb(10 23 37 / 68%));
+  opacity: 0;
+  transition: opacity .25s ease;
+}
+
+.property-gallery-item:hover .property-gallery-caption,
+.property-gallery-item:focus-visible .property-gallery-caption {
+  opacity: 1;
+}
+
+.property-gallery-caption > span {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.property-gallery-lightbox {
+  position: fixed;
+  z-index: 300;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(7 16 26 / 92%);
+  backdrop-filter: blur(10px);
+}
+
+.property-gallery-dialog {
+  width: min(1180px, 100%);
+  max-height: calc(100dvh - 48px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  color: #fff;
+}
+
+.property-gallery-dialog-header,
+.property-gallery-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.property-gallery-dialog-header {
+  padding-bottom: 15px;
+}
+
+.property-gallery-dialog-header h2 {
+  margin: 7px 0 0;
+  font: 600 19px "Manrope", sans-serif;
+}
+
+.property-gallery-dialog-header .icon-button,
+.property-gallery-dialog-footer .icon-button {
+  color: #fff;
+}
+
+.property-gallery-dialog-image {
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #101923;
+}
+
+.property-gallery-dialog-image img {
+  width: 100%;
+  height: min(72dvh, 760px);
+  object-fit: contain;
+}
+
+.property-gallery-dialog-footer {
+  justify-content: center;
+  padding-top: 15px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .project-loading {
@@ -465,6 +590,38 @@
 
   .property-gallery-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    grid-auto-rows: clamp(150px, 46vw, 230px);
+    gap: 9px;
+  }
+
+  .property-gallery-grid .property-gallery-item {
+    grid-column: span 1;
+    grid-row: span 1;
+  }
+
+  .property-gallery-grid .property-gallery-item-1 {
+    grid-column: 1 / -1;
+    grid-row: span 2;
+  }
+
+  .property-gallery-grid-2 .property-gallery-item-2,
+  .property-gallery-grid-4 .property-gallery-item-4 {
+    grid-column: 1 / -1;
+  }
+
+  .property-gallery-caption {
+    opacity: 1;
+  }
+
+  .property-gallery-lightbox {
+    padding: 12px;
+  }
+
+  .property-gallery-dialog {
+    max-height: calc(100dvh - 24px);
+  }
+
+  .property-gallery-dialog-image img {
+    height: min(68dvh, 620px);
   }
 }

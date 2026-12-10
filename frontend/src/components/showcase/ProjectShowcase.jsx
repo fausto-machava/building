@@ -213,7 +213,6 @@ export default function ProjectShowcase({ project }) {
           src={getOptimizedImageUrl(scene.imageUrl)}
           alt={`${project.title || project.name} — ${scene.title}`}
           loading={index === 0 ? 'eager' : 'lazy'}
-          fetchPriority={index === 0 ? 'high' : 'auto'}
           decoding="async"
           onError={() => markImageUnavailable(index)}
         />

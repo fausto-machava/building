@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import api, { getErrorMessage } from './services/api'
 import ProjectTourEditor from './components/admin/ProjectTourEditor'
+import ProjectGallery from './components/projects/ProjectGallery'
 import BrandLoader from './components/ui/BrandLoader'
 import './assets/styles/processing.css'
 
@@ -354,9 +355,7 @@ function ProjectDetails() {
           : <Suspense fallback={<BrandLoader className="project-showcase" label="A preparar a apresentação imersiva..." inverse />}><ProjectShowcase project={presentationProject} /></Suspense>}
         <section className="property-gallery" aria-labelledby="property-gallery-title">
           <div className="property-gallery-heading"><div><span className="eyebrow">GALERIA DO IMÓVEL</span><h2 id="property-gallery-title">Imagens do projecto</h2></div><span>{galleryImages.length} {galleryImages.length === 1 ? 'imagem' : 'imagens'}</span></div>
-          {galleryImages.length > 0
-            ? <div className="property-gallery-grid">{galleryImages.map((image, index) => <a key={`${image.publicId || image.url}-${index}`} href={image.url} target="_blank" rel="noreferrer" aria-label={`Abrir imagem ${index + 1} do projecto em tamanho completo`}><img src={image.url} alt={image.name || `${project.title || project.name} — imagem ${index + 1}`} loading="lazy" /></a>)}</div>
-            : <p className="property-gallery-empty">As imagens deste imóvel estarão disponíveis em breve.</p>}
+          <ProjectGallery images={galleryImages} projectTitle={project.title || project.name} />
         </section>
         <div className="project-detail-cta"><div><span className="eyebrow">GOSTARIA DE CRIAR ALGO SEMELHANTE?</span><h2>Vamos desenhar o seu próximo projecto.</h2></div><Link to="/orcamento" className="button button-dark">Solicitar orçamento <ArrowRight size={15} /></Link></div>
       </div>
